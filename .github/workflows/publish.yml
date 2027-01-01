@@ -1,0 +1,44 @@
+name: Publish site, Pages and release v1.10
+
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download and verify archive
+        run: |
+          set -euo pipefail
+          curl -sSL --retry 3 -o handover.zip 'https://www.dropbox.com/scl/fi/80p3nqw6rlgdoj1n50xjn/suno-arranger-handover.zip?rlkey=5bqlfdc4ye1zffteajjbxw82p&st=dv6vud2n&dl=1'
+          echo '91ddb8c2a0260c38d51c0a57540e9584ac4d6ed07ae14b4649922caa58dece10  handover.zip' | sha256sum -c -
+          unzip -q handover.zip -d handover
+          echo 'b37f37011923f01e63469c96ff5f53429714c8b77068d92622dbcf17bd8b1aca  handover/SunoArranger-1.10.apk' | sha256sum -c -
+          test "$(find handover/web -type f | wc -l)" -eq 27
+      - name: Commit web files to root
+        run: |
+          set -euo pipefail
+          cp -a handover/web/. .
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          git diff --cached --quiet || { git commit -m 'Suno Arranger 1.10 (v1.10)'; git push; }
+      - name: Enable Pages and create release with APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/pages" >/dev/null 2>&1 || gh api -X POST "repos/$GITHUB_REPOSITORY/pages" -f 'source[branch]=main' -f 'source[path]=/'
+          if gh release view v1.10 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload v1.10 handover/SunoArranger-1.10.apk --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create v1.10 handover/SunoArranger-1.10.apk --repo "$GITHUB_REPOSITORY" --target main --title 'Suno Arranger 1.10 — Android APK + веб-версия' --notes-file handover/docs/RELEASE_NOTES_v1.10.md
+          fi
